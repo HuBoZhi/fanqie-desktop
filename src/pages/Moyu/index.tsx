@@ -13,9 +13,11 @@ interface Segment {
 }
 
 const DEFAULT_PREFS: MoyuPrefs = { bounds: null, opacity: 0, fontSize: 15, color: 'dark' };
-const FONT_SIZE = { min: 12, max: 24 };
 // 用户一动手就不再自动对齐
 const USER_EVENTS = ['wheel', 'keydown', 'pointerdown'] as const;
+// 滚轮攒够这么多像素算一格，走一行；停手一会儿就清零，余量不带到下一次
+const WHEEL_NOTCH = 100;
+const WHEEL_IDLE = 200;
 
 /** 摸鱼窗口：透明背景上只浮着正文，滚到章末自动接下一章 */
 export default function Moyu() {
@@ -25,13 +27,20 @@ export default function Moyu() {
   const [prefs, setPrefs] = useState<MoyuPrefs>(DEFAULT_PREFS);
   const [font, setFont] = useState({ family: FONTS[0].css, lineHeight: 1.8 });
   const [segments, setSegments] = useState<Segment[]>([]);
-  const [hover, setHover] = useState(false);
   const chaptersRef = useRef<Chapter[]>([]);
   const loadingNext = useRef(false);
   // 视口顶部读到哪一章哪一段，退出时交给主窗口
   const posRef = useRef({ chapterId, para: Number(search.get('para')) || 0 });
   // 待对齐的目标段落：undefined 还没开始，null 已结束
   const alignRef = useRef<HTMLElement | null>();
+  // 鼠标在不在窗口里：滚轮和上下键只有鼠标在窗口里时才生效
+  const hoverRef = useRef(false);
+  // 一行文字的高度，滚轮和上下键都按它走
+  const lineRef = useRef(0);
+
+  useEffect(() => {
+    lineRef.current = prefs.fontSize * font.lineHeight;
+  }, [prefs.fontSize, font.lineHeight]);
 
   // 只有这个窗口的页面背景透明，主窗口不受影响
   useEffect(() => {
@@ -82,11 +91,6 @@ export default function Moyu() {
     if (next) fetchSegment(next, true).catch(() => {});
   }, [segments]);
 
-  const updatePrefs = (patch: Partial<MoyuPrefs>) => {
-    setPrefs((p) => ({ ...p, ...patch }));
-    api.saveMoyuPrefs(patch);
-  };
-
   const appendNext = async () => {
     const last = segments[segments.length - 1];
     if (!last || loadingNext.current) return;
@@ -119,20 +123,57 @@ export default function Moyu() {
 
   const exit = () => api.closeMoyu(posRef.current.chapterId, posRef.current.para);
 
+  // 一行一行地滚：滚轮攒够一格、方向键按一次，都只走一行文字的高度
+  const stepLines = (n: number) => {
+    const body = bodyRef.current;
+    if (!body || !n) return;
+    body.scrollTop += n * lineRef.current;
+  };
+
+  // 滚轮：鼠标在窗口里才生效，自带的连续滚动换成按行走
+  useEffect(() => {
+    let acc = 0;
+    let idle = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (!hoverRef.current) return;
+      e.preventDefault();
+      // 行/页模式的增量先换算成像素
+      const unit = e.deltaMode === 1 ? lineRef.current : e.deltaMode === 2 ? window.innerHeight : 1;
+      const delta = e.deltaY * unit;
+      // 反向滚动时把之前攒的丢掉
+      if (delta && Math.sign(delta) !== Math.sign(acc)) acc = 0;
+      acc += delta;
+      window.clearTimeout(idle);
+      idle = window.setTimeout(() => (acc = 0), WHEEL_IDLE);
+      const steps = Math.trunc(acc / WHEEL_NOTCH);
+      if (!steps) return;
+      acc -= steps * WHEEL_NOTCH;
+      stepLines(steps);
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      window.removeEventListener('wheel', onWheel);
+      window.clearTimeout(idle);
+    };
+  }, []);
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const body = bodyRef.current;
       if (!body || e.metaKey || e.ctrlKey || e.altKey) return;
+      // 退出随时可用，其余按键要鼠标在窗口里才动，免得在别的窗口按键时误滚
+      if (e.key === 'Escape') return void exit();
+      if (!hoverRef.current) return;
+      const line = lineRef.current;
       // 翻一屏留一行重叠，方便接上文
-      const page = body.clientHeight - prefs.fontSize * font.lineHeight;
+      const page = body.clientHeight - line;
       const scroll = (top: number) => {
         e.preventDefault();
-        body.scrollBy({ top, behavior: 'smooth' });
+        body.scrollTop += top;
       };
       switch (e.key) {
-        case 'Escape': return void exit();
-        case 'ArrowDown': return scroll(40);
-        case 'ArrowUp': return scroll(-40);
+        case 'ArrowDown': return scroll(line);
+        case 'ArrowUp': return scroll(-line);
         case 'PageUp': return scroll(-page);
         case 'PageDown': return scroll(page);
         case ' ': return scroll(e.shiftKey ? -page : page);
@@ -140,7 +181,7 @@ export default function Moyu() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  });
+  }, []);
 
   // 无边框窗口：按住正文拖窗口，按住右下角改大小
   const dragWindow = (mode: 'move' | 'resize') => (e: React.PointerEvent) => {
@@ -155,8 +196,9 @@ export default function Moyu() {
     <div
       className={`moyu${light ? ' light' : ''}`}
       style={{ background: light ? `rgba(20, 20, 19, ${prefs.opacity})` : `rgba(250, 249, 245, ${prefs.opacity})` }}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
+      onMouseEnter={() => (hoverRef.current = true)}
+      onMouseMove={() => (hoverRef.current = true)}
+      onMouseLeave={() => (hoverRef.current = false)}
     >
       <div
         className="moyu-body"
@@ -175,35 +217,12 @@ export default function Moyu() {
         ))}
       </div>
 
-      <div className={`moyu-bar${hover ? '' : ' hidden'}`}>
-        <input
-          type="range"
-          min={0}
-          max={0.6}
-          step={0.05}
-          value={prefs.opacity}
-          title="底色"
-          onChange={(e) => updatePrefs({ opacity: Number(e.target.value) })}
-        />
-        <button title="切换文字颜色" onClick={() => updatePrefs({ color: light ? 'dark' : 'light' })}>
-          {light ? '浅字' : '深字'}
-        </button>
-        <button
-          title="缩小字号"
-          onClick={() => updatePrefs({ fontSize: Math.max(FONT_SIZE.min, prefs.fontSize - 1) })}
-        >
-          A-
-        </button>
-        <button
-          title="放大字号"
-          onClick={() => updatePrefs({ fontSize: Math.min(FONT_SIZE.max, prefs.fontSize + 1) })}
-        >
-          A+
-        </button>
-        <button title="退出摸鱼（Esc）" onClick={exit}>退出</button>
+      {/* 侧边单独占一列，只放关闭按钮，不压在正文上 */}
+      <div className="moyu-side">
+        <button className="moyu-close" title="退出摸鱼（Esc）" onClick={exit}>×</button>
       </div>
 
-      <div className={`moyu-resize${hover ? '' : ' hidden'}`} onPointerDown={dragWindow('resize')} />
+      <div className="moyu-resize" onPointerDown={dragWindow('resize')} />
     </div>
   );
 }

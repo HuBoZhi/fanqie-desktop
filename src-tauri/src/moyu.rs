@@ -41,7 +41,8 @@ pub async fn open(app: AppHandle, book_id: String, chapter_id: String, para: i64
         .transparent(true)
         .shadow(false)
         .always_on_top(true)
-        .skip_taskbar(true)
+        // 在任务栏里留一个图标，方便点选和聚焦
+        .skip_taskbar(false)
         .minimizable(false)
         .maximizable(false)
         .fullscreen(false)

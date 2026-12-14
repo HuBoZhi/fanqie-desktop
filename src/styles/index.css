@@ -2319,6 +2319,7 @@ html.moyu-window body {
   --moyu-text: #1F1E1D;
   --moyu-shadow: 0 0 2px rgba(255, 255, 255, 0.9), 0 0 6px rgba(255, 255, 255, 0.6);
   position: relative;
+  display: flex;
   width: 100vw;
   height: 100vh;
   border-radius: 8px;
@@ -2333,6 +2334,8 @@ html.moyu-window body {
 }
 
 .moyu-body {
+  flex: 1;
+  min-width: 0;
   height: 100%;
   overflow-y: auto;
   padding: 8px 12px;
@@ -2356,38 +2359,34 @@ html.moyu-window body {
   text-align: justify;
 }
 
-.moyu-bar {
-  position: absolute;
-  top: 6px;
-  right: 6px;
+/* 侧边一列：自己占宽度，正文永远不会被按钮压住 */
+.moyu-side {
+  flex: none;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 3px 4px;
-  border-radius: 8px;
-  background: rgba(31, 30, 29, 0.85);
-  color: #E8E6DC;
-  font-size: 12px;
-  transition: opacity 0.2s;
+  width: 22px;
+  padding-top: 4px;
 }
 
-.moyu-bar button {
-  padding: 2px 6px;
+.moyu-close {
+  width: 18px;
+  height: 18px;
+  padding: 0;
   border: none;
   border-radius: 6px;
   background: transparent;
   color: inherit;
-  font-size: 12px;
+  font-size: 14px;
+  line-height: 1;
+  text-shadow: var(--moyu-shadow);
+  opacity: 0.35;
   cursor: pointer;
 }
 
-.moyu-bar button:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.moyu-bar input[type='range'] {
-  width: 64px;
-  accent-color: #D97757;
+.moyu-close:hover {
+  background: rgba(128, 128, 128, 0.25);
+  opacity: 1;
 }
 
 .moyu-resize {
@@ -2399,13 +2398,6 @@ html.moyu-window body {
   cursor: nwse-resize;
   background: linear-gradient(135deg, transparent 50%, rgba(128, 128, 128, 0.6) 50%);
   border-bottom-right-radius: 8px;
-  transition: opacity 0.2s;
-}
-
-.moyu-bar.hidden,
-.moyu-resize.hidden {
-  opacity: 0;
-  pointer-events: none;
 }
 
 /* ---------- 离线下载 ---------- */

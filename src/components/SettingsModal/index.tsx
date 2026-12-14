@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Modal, Segmented, Switch, message } from 'antd';
 import * as api from '@/services/api';
-import type { BossKey, TaskbarSide } from '@/types';
+import type { BossKey, MoyuPrefs, TaskbarSide } from '@/types';
 
 const isMac = navigator.userAgent.includes('Mac');
 const isWindows = navigator.userAgent.includes('Windows');
@@ -40,30 +40,29 @@ interface Props {
 export default function SettingsModal({ open, onClose }: Props) {
   const [bossKey, setBossKey] = useState<BossKey | null>(null);
   const [recording, setRecording] = useState(false);
-  const [side, setSide] = useState<TaskbarSide>();
-  const [savingSide, setSavingSide] = useState(false);
+  const [moyu, setMoyu] = useState<MoyuPrefs>();
+  const [savingMoyu, setSavingMoyu] = useState(false);
 
   useEffect(() => {
     if (!open || !isWindows) return;
     let cancelled = false;
-    setSide(undefined);
+    setMoyu(undefined);
     api.getMoyuPrefs().then((prefs) => {
-      if (!cancelled) setSide(prefs.taskbarSide ?? 'auto');
+      if (!cancelled) setMoyu(prefs);
     }).catch(() => {
-      if (!cancelled) message.error('读取摸鱼位置失败');
+      if (!cancelled) message.error('读取摸鱼设置失败');
     });
     return () => { cancelled = true; };
   }, [open]);
 
-  const saveSide = async (taskbarSide: TaskbarSide) => {
-    setSavingSide(true);
+  const saveMoyu = async (patch: Partial<MoyuPrefs>) => {
+    setSavingMoyu(true);
     try {
-      const prefs = await api.saveMoyuPrefs({ taskbarSide });
-      setSide(prefs.taskbarSide ?? 'auto');
+      setMoyu(await api.saveMoyuPrefs(patch));
     } catch {
-      message.error('保存摸鱼位置失败，请重试');
+      message.error('保存摸鱼设置失败，请重试');
     } finally {
-      setSavingSide(false);
+      setSavingMoyu(false);
     }
   };
 
@@ -143,15 +142,27 @@ export default function SettingsModal({ open, onClose }: Props) {
           <Segmented<TaskbarSide>
             block
             aria-label="摸鱼正文位置"
-            disabled={!side || savingSide}
-            value={side ?? 'auto'}
-            onChange={saveSide}
+            disabled={!moyu || savingMoyu}
+            value={moyu?.taskbarSide ?? 'auto'}
+            onChange={(taskbarSide) => saveMoyu({ taskbarSide })}
             options={[
               { label: '自动', value: 'auto' },
               { label: '任务栏左侧', value: 'left' },
               { label: '任务栏右侧', value: 'right' },
             ]}
           />
+          <div className="settings-row">
+            <div>
+              <h3>远程显示摸鱼正文</h3>
+              <p>使用远程桌面或串流时请开启。开启后，截图和屏幕共享也能看到正文。</p>
+            </div>
+            <Switch
+              aria-label="远程显示摸鱼正文"
+              checked={moyu?.allowScreenCapture === true}
+              disabled={!moyu || savingMoyu}
+              onChange={(allowScreenCapture) => saveMoyu({ allowScreenCapture })}
+            />
+          </div>
           <p>找不到正文时，按 <strong>Ctrl + Shift + F9</strong> 或点击系统托盘里的番茄小说图标，返回阅读页。</p>
         </section>
       )}

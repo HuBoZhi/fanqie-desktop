@@ -44,6 +44,14 @@ pub async fn open(app: AppHandle, book_id: String, chapter_id: String, para: i64
     let mode = if cfg!(windows) { "&taskbar=1" } else { "" };
     url.set_fragment(Some(&format!("/moyu/{book_id}/{chapter_id}?para={para}{mode}")));
 
+    #[cfg(windows)]
+    let prefs = crate::store::get_moyu();
+    // 远程桌面和串流也会受防截屏影响。仅在 Windows 用户明确开启远程显示时允许捕获。
+    #[cfg(windows)]
+    let protect = prefs["allowScreenCapture"].as_bool() != Some(true);
+    #[cfg(not(windows))]
+    let protect = true;
+
     let builder = WebviewWindowBuilder::new(&app, "moyu", WebviewUrl::External(url))
         .title("番茄小说")
         .visible(false)
@@ -55,7 +63,7 @@ pub async fn open(app: AppHandle, book_id: String, chapter_id: String, para: i64
         .minimizable(false)
         .maximizable(false)
         .visible_on_all_workspaces(true)
-        .content_protected(true);
+        .content_protected(protect);
     #[cfg(windows)]
     let builder = builder.resizable(false).inner_size(420.0, 48.0);
     #[cfg(not(windows))]
@@ -82,7 +90,7 @@ pub async fn open(app: AppHandle, book_id: String, chapter_id: String, para: i64
         return Err("摸鱼页面加载超时，请重试".into());
     }
     #[cfg(windows)]
-    let side = match crate::store::get_moyu()["taskbarSide"].as_str() {
+    let side = match prefs["taskbarSide"].as_str() {
         Some("left") => taskbar::Side::Left,
         Some("right") => taskbar::Side::Right,
         _ => taskbar::Side::Auto,

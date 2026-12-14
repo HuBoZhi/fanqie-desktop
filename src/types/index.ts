@@ -231,6 +231,8 @@ export type TaskbarSide = 'auto' | 'left' | 'right';
 /** 摸鱼窗口的位置大小和外观；opacity 是底色不透明度 0~0.6，color 是文字颜色 */
 export interface MoyuPrefs {
   taskbarSide?: TaskbarSide;
+  /** Windows 远程桌面和串流需要允许捕获窗口。未设置时保留防截屏。 */
+  allowScreenCapture?: boolean;
   bounds: { x: number; y: number; width: number; height: number } | null;
   opacity: number;
   fontSize: number;

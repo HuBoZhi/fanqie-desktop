@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import type { Chapter, MoyuPrefs } from '@/types';
 import * as api from '@/services/api';
@@ -23,10 +23,12 @@ const WHEEL_IDLE = 200;
 export default function Moyu() {
   const { bookId = '', chapterId = '' } = useParams<{ bookId: string; chapterId: string }>();
   const [search] = useSearchParams();
+  const taskbar = search.get('taskbar') === '1';
   const bodyRef = useRef<HTMLDivElement>(null);
   const [prefs, setPrefs] = useState<MoyuPrefs>(DEFAULT_PREFS);
   const [font, setFont] = useState({ family: FONTS[0].css, lineHeight: 1.8 });
   const [segments, setSegments] = useState<Segment[]>([]);
+  const [failed, setFailed] = useState(false);
   const chaptersRef = useRef<Chapter[]>([]);
   const loadingNext = useRef(false);
   // 视口顶部读到哪一章哪一段，退出时交给主窗口
@@ -38,28 +40,38 @@ export default function Moyu() {
   // 一行文字的高度，滚轮和上下键都按它走
   const lineRef = useRef(0);
 
-  useEffect(() => {
-    lineRef.current = prefs.fontSize * font.lineHeight;
-  }, [prefs.fontSize, font.lineHeight]);
+  const lineHeight = taskbar ? Math.round(prefs.fontSize * font.lineHeight) : prefs.fontSize * font.lineHeight;
+  useLayoutEffect(() => {
+    lineRef.current = lineHeight;
+  }, [lineHeight]);
 
   // 只有这个窗口的页面背景透明，主窗口不受影响
   useEffect(() => {
     document.documentElement.classList.add('moyu-window');
+    void api.moyuReady();
     return () => document.documentElement.classList.remove('moyu-window');
   }, []);
 
   // 字号、字体和正文一起到位，定位段落时排版不会再变
   useEffect(() => {
+    let cancelled = false;
     (async () => {
       const [p, s, list] = await Promise.all([api.getMoyuPrefs(), api.getSettings(), api.chapters(bookId)]);
       const st = normalizeSettings(s);
-      setPrefs(p);
       await useFonts.getState().ensure(st.fontFamily);
+      const chapter = list.find((c) => c.id === chapterId) || list[0];
+      const first = chapter && await fetchSegment(chapter);
+      if (cancelled) return;
+      if (!first?.paras.length) {
+        setFailed(true);
+        return;
+      }
+      setPrefs(p);
       setFont({ family: fontStackOf(st.fontFamily, useFonts.getState().ready), lineHeight: st.lineHeight });
       chaptersRef.current = list;
-      const chapter = list.find((c) => c.id === chapterId) || list[0];
-      if (chapter) setSegments([await fetchSegment(chapter)]);
-    })();
+      setSegments([first]);
+    })().catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
   }, [bookId, chapterId]);
 
   // 第一章渲染出来后，滚到主窗口读到的那一段。目标靠近章末时一章的高度不够滚过去，
@@ -127,7 +139,9 @@ export default function Moyu() {
   const stepLines = (n: number) => {
     const body = bodyRef.current;
     if (!body || !n) return;
-    body.scrollTop += n * lineRef.current;
+    const line = lineRef.current;
+    // 125% 缩放时每行有小数个物理像素，按绝对行号定位，避免累计偏移。
+    body.scrollTop = taskbar ? (Math.round(body.scrollTop / line) + n) * line : body.scrollTop + n * line;
   };
 
   // 滚轮：鼠标在窗口里才生效，自带的连续滚动换成按行走
@@ -135,8 +149,8 @@ export default function Moyu() {
     let acc = 0;
     let idle = 0;
     const onWheel = (e: WheelEvent) => {
-      if (!hoverRef.current) return;
       e.preventDefault();
+      if (!hoverRef.current) return;
       // 行/页模式的增量先换算成像素
       const unit = e.deltaMode === 1 ? lineRef.current : e.deltaMode === 2 ? window.innerHeight : 1;
       const delta = e.deltaY * unit;
@@ -163,13 +177,17 @@ export default function Moyu() {
       if (!body || e.metaKey || e.ctrlKey || e.altKey) return;
       // 退出随时可用，其余按键要鼠标在窗口里才动，免得在别的窗口按键时误滚
       if (e.key === 'Escape') return void exit();
-      if (!hoverRef.current) return;
+      if (!hoverRef.current) {
+        if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', ' '].includes(e.key)) e.preventDefault();
+        return;
+      }
       const line = lineRef.current;
       // 翻一屏留一行重叠，方便接上文
-      const page = body.clientHeight - line;
+      const page = Math.max(line, body.clientHeight - line);
       const scroll = (top: number) => {
         e.preventDefault();
-        body.scrollTop += top;
+        if (taskbar) stepLines(Math.sign(top));
+        else body.scrollTop += top;
       };
       switch (e.key) {
         case 'ArrowDown': return scroll(line);
@@ -194,7 +212,7 @@ export default function Moyu() {
 
   return (
     <div
-      className={`moyu${light ? ' light' : ''}`}
+      className={`moyu${taskbar ? ' taskbar' : ''}${light ? ' light' : ''}`}
       style={{ background: light ? `rgba(20, 20, 19, ${prefs.opacity})` : `rgba(250, 249, 245, ${prefs.opacity})` }}
       onMouseEnter={() => (hoverRef.current = true)}
       onMouseMove={() => (hoverRef.current = true)}
@@ -204,12 +222,13 @@ export default function Moyu() {
         className="moyu-body"
         ref={bodyRef}
         onScroll={onScroll}
-        onPointerDown={dragWindow('move')}
-        style={{ fontSize: prefs.fontSize, lineHeight: font.lineHeight, fontFamily: font.family }}
+        onPointerDown={taskbar ? undefined : dragWindow('move')}
+        style={{ fontSize: prefs.fontSize, lineHeight: `${lineHeight}px`, fontFamily: font.family }}
       >
+        {!segments.length && (failed ? '正文加载失败，请关闭后重试' : '正在加载正文…')}
         {segments.map(({ chapter, paras }) => (
           <section key={chapter.id}>
-            <div className="moyu-title">{chapter.title}</div>
+            {!taskbar && <div className="moyu-title">{chapter.title}</div>}
             {paras.map(({ text, line }) => (
               <p key={line} className="moyu-para" data-ch={chapter.id} data-para={line}>{text}</p>
             ))}
@@ -222,7 +241,7 @@ export default function Moyu() {
         <button className="moyu-close" title="退出摸鱼（Esc）" onClick={exit}>×</button>
       </div>
 
-      <div className="moyu-resize" onPointerDown={dragWindow('resize')} />
+      {!taskbar && <div className="moyu-resize" onPointerDown={dragWindow('resize')} />}
     </div>
   );
 }

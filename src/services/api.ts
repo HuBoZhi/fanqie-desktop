@@ -1,4 +1,5 @@
 import { isTauri } from '@tauri-apps/api/core';
+import { emit } from '@tauri-apps/api/event';
 import { native } from './native';
 
 const noop = () => Promise.resolve({ books: [], total: 0, hasMore: false });
@@ -151,6 +152,7 @@ export const toggleFullScreen = api.toggleFullScreen.bind(api);
 export const onFullScreenChange = api.onFullScreenChange.bind(api);
 
 export const openMoyu = api.openMoyu.bind(api);
+export const moyuReady = () => isTauri() ? emit('moyu:ready') : Promise.resolve();
 export const closeMoyu = api.closeMoyu.bind(api);
 export const startMoyuDrag = api.startMoyuDrag.bind(api);
 export const getMoyuPrefs = api.getMoyuPrefs.bind(api);

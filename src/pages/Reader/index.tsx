@@ -546,7 +546,7 @@ export default function Reader() {
                   if (!bookId || !pos) return;
                   // 先把章内位置写盘，摸鱼窗口从同一段接着读
                   savePosRef.current();
-                  api.openMoyu(bookId, pos.ch, pos.para);
+                  api.openMoyu(bookId, pos.ch, pos.para).catch((err) => message.error(err.message));
                 }}
               >
                 摸鱼

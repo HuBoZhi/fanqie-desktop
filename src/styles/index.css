@@ -2389,6 +2389,37 @@ html.moyu-window body {
   opacity: 1;
 }
 
+/* 任务栏只露出一行，按钮单独占列，滚动位置由滚轮和键盘控制。 */
+.moyu.taskbar {
+  align-items: center;
+  border-radius: 0;
+}
+
+.moyu.taskbar .moyu-body {
+  height: 1lh;
+  max-height: 100%;
+  padding: 0 6px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.moyu.taskbar .moyu-para {
+  text-indent: 0;
+  text-align: left;
+}
+
+.moyu.taskbar .moyu-side {
+  padding: 0;
+  width: 26px;
+}
+
+.moyu.taskbar .moyu-close {
+  width: 24px;
+  height: 24px;
+  font-size: 18px;
+  opacity: 0.85;
+}
+
 .moyu-resize {
   position: absolute;
   right: 0;

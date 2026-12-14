@@ -152,6 +152,7 @@ export default function SettingsModal({ open, onClose }: Props) {
               { label: '任务栏右侧', value: 'right' },
             ]}
           />
+          <p>找不到正文时，按 <strong>Ctrl + Shift + F9</strong> 或点击系统托盘里的番茄小说图标，返回阅读页。</p>
         </section>
       )}
     </Modal>

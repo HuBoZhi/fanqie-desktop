@@ -5,7 +5,7 @@ use tauri::WebviewWindow;
 use windows::{
     core::{w, Result},
     Win32::{
-        Foundation::RECT,
+        Foundation::{POINT, RECT},
         Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
         System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED},
         UI::{Accessibility::*, HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
@@ -121,26 +121,49 @@ pub fn place(win: &WebviewWindow, rect: RECT) -> R<()> {
     .map_err(|e| e.to_string())
 }
 
-// 应用开关、DPI 和任务栏布局都会改变可用宽度。老板键隐藏后不要主动显示。
-pub async fn follow(win: WebviewWindow, side: Side, mut last: RECT) {
+// 任务栏刷新后即便可用空间没变，窗口也可能被移走或压在 Explorer 后面。
+fn needs_placement(win: &WebviewWindow, rect: RECT) -> R<bool> {
+    let hwnd = win.hwnd().map_err(|e| e.to_string())?;
+    unsafe {
+        let mut actual = RECT::default();
+        GetWindowRect(hwnd, &mut actual).map_err(|e| e.to_string())?;
+        if actual != rect {
+            return Ok(true);
+        }
+        let center = POINT {
+            x: (rect.left + rect.right) / 2,
+            y: (rect.top + rect.bottom) / 2,
+        };
+        let covering = GetAncestor(WindowFromPoint(center), GA_ROOT);
+        Ok(FindWindowW(w!("Shell_TrayWnd"), None).ok() == Some(covering))
+    }
+}
+
+pub async fn follow(win: WebviewWindow, side: Side) {
     loop {
         tokio::time::sleep(Duration::from_secs(2)).await;
         match win.is_visible() {
+            Err(_) => return, // 窗口已销毁
+            Ok(false) if crate::bosskey::moyu_hidden() => continue,
+            Ok(false) => break,
             Ok(true) => {}
-            Ok(false) => continue,
-            Err(_) => break,
         }
-        let Ok(rect) = slot(side).await else {
-            let _ = win.close();
+        if win.is_minimized().unwrap_or(false) {
             break;
-        };
-        let tray_active = unsafe { FindWindowW(w!("Shell_TrayWnd"), None).ok() == Some(GetForegroundWindow()) };
-        if rect != last || tray_active {
-            if place(&win, rect).is_err() {
-                break;
-            }
-            last = rect;
         }
+        let Ok(rect) = slot(side).await else { break };
+        // 计算期间可能刚按下老板键，不能把主动隐藏误判为异常。
+        if crate::bosskey::moyu_hidden() {
+            continue;
+        }
+        match needs_placement(&win, rect) {
+            Ok(false) => {}
+            Ok(true) if place(&win, rect).is_ok() => {}
+            _ => break,
+        }
+    }
+    if !crate::bosskey::moyu_hidden() {
+        super::recovery::exit(win).await;
     }
 }
 

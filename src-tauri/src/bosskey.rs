@@ -17,6 +17,16 @@ static CURRENT: Mutex<String> = Mutex::new(String::new());
 static MAC_HIDDEN: AtomicBool = AtomicBool::new(false);
 static HIDDEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+#[cfg(windows)]
+pub fn moyu_hidden() -> bool {
+    HIDDEN.lock().unwrap().iter().any(|label| label == "moyu")
+}
+
+#[cfg(windows)]
+pub fn forget_moyu() {
+    HIDDEN.lock().unwrap().retain(|label| label != "moyu");
+}
+
 /// { accelerator, registered }：设了却没注册上，多半是被其他 App 占用
 pub fn status() -> Value {
     json!({ "accelerator": *CURRENT.lock().unwrap(), "registered": REGISTERED.load(Ordering::Relaxed) })

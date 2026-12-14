@@ -11,6 +11,8 @@ use crate::store;
 use crate::util::R;
 
 #[cfg(windows)]
+mod recovery;
+#[cfg(windows)]
 mod taskbar;
 
 #[cfg(not(windows))]
@@ -86,14 +88,17 @@ pub async fn open(app: AppHandle, book_id: String, chapter_id: String, para: i64
         _ => taskbar::Side::Auto,
     };
     #[cfg(windows)]
-    let area = match taskbar::slot(side)
-        .await
-        .and_then(|rect| taskbar::place(&win, rect).map(|_| rect))
-    {
-        Ok(rect) => rect,
-        Err(e) => {
-            let _ = win.close();
-            return Err(e);
+    let exit_key_bound = {
+        let result = taskbar::slot(side)
+            .await
+            .and_then(|rect| taskbar::place(&win, rect))
+            .and_then(|_| recovery::install(&app));
+        match result {
+            Ok(bound) => bound,
+            Err(e) => {
+                let _ = win.close();
+                return Err(e);
+            }
         }
     };
 
@@ -123,7 +128,10 @@ pub async fn open(app: AppHandle, book_id: String, chapter_id: String, para: i64
         }
         // Alt+F4 和任务栏菜单关闭不会经过前端的退出命令。
         if matches!(event, WindowEvent::Destroyed) {
+            #[cfg(windows)]
+            recovery::uninstall(reader.app_handle(), exit_key_bound);
             let _ = reader.show();
+            let _ = reader.unminimize();
             if was_full {
                 let _ = reader.set_fullscreen(true);
             }
@@ -137,7 +145,7 @@ pub async fn open(app: AppHandle, book_id: String, chapter_id: String, para: i64
     }
     let _ = win.set_focus();
     #[cfg(windows)]
-    tauri::async_runtime::spawn(taskbar::follow(win, side, area));
+    tauri::async_runtime::spawn(taskbar::follow(win, side));
     Ok(())
 }
 

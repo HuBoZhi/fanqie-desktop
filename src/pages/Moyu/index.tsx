@@ -134,6 +134,7 @@ export default function Moyu() {
   };
 
   const exit = () => api.closeMoyu(posRef.current.chapterId, posRef.current.para);
+  useEffect(() => api.onMoyuExitRequest(() => void exit()), []);
 
   // 一行一行地滚：滚轮攒够一格、方向键按一次，都只走一行文字的高度
   const stepLines = (n: number) => {

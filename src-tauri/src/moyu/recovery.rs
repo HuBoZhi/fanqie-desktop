@@ -13,6 +13,26 @@ const EXIT_KEY: &str = "Ctrl+Shift+F9";
 const TRAY_ID: &str = "moyu-exit";
 
 pub fn install(app: &AppHandle) -> R<bool> {
+    // 小窗没有任务栏按钮，先确保能从托盘返回，再隐藏阅读页。
+    let icon = app.default_window_icon().ok_or("缺少系统托盘图标，已保留阅读页")?;
+    TrayIconBuilder::with_id(TRAY_ID)
+        .icon(icon.clone())
+        .tooltip("番茄小说 · 点击返回阅读页")
+        .on_tray_icon_event(|tray, event| {
+            if matches!(
+                event,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                }
+            ) {
+                request_exit(tray.app_handle());
+            }
+        })
+        .build(app)
+        .map_err(|e| format!("无法创建系统托盘图标，已保留阅读页：{e}"))?;
+
     let shortcuts = app.global_shortcut();
     // 不覆盖用户已注册的老板键。快捷键被占用时仍可通过托盘退出。
     let bound = !shortcuts.is_registered(EXIT_KEY)
@@ -23,29 +43,6 @@ pub fn install(app: &AppHandle) -> R<bool> {
                 }
             })
             .is_ok();
-
-    let tray = app.default_window_icon().and_then(|icon| {
-        TrayIconBuilder::with_id(TRAY_ID)
-            .icon(icon.clone())
-            .tooltip("番茄小说 · 点击返回阅读页")
-            .on_tray_icon_event(|tray, event| {
-                if matches!(
-                    event,
-                    TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    }
-                ) {
-                    request_exit(tray.app_handle());
-                }
-            })
-            .build(app)
-            .ok()
-    });
-    if !bound && tray.is_none() {
-        return Err("无法启用退出快捷键和托盘图标，已保留阅读页".into());
-    }
     Ok(bound)
 }
 

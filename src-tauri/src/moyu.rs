@@ -59,7 +59,8 @@ pub async fn open(app: AppHandle, book_id: String, chapter_id: String, para: i64
         .transparent(true)
         .shadow(false)
         .always_on_top(true)
-        .skip_taskbar(false)
+        // Windows 只在系统托盘保留入口，正文仍覆盖任务栏的空白处。
+        .skip_taskbar(cfg!(windows))
         .minimizable(false)
         .maximizable(false)
         .visible_on_all_workspaces(true)

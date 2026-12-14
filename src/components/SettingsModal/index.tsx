@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Modal, Switch, message } from 'antd';
+import { Modal, Segmented, Switch, message } from 'antd';
 import * as api from '@/services/api';
-import type { BossKey } from '@/types';
+import type { BossKey, TaskbarSide } from '@/types';
 
 const isMac = navigator.userAgent.includes('Mac');
+const isWindows = navigator.userAgent.includes('Windows');
 const DEFAULT_BOSS_KEY = 'Alt+Q';
 const MODIFIER_KEYS = ['Alt', 'Control', 'Shift', 'Meta', 'OS'];
 
@@ -39,6 +40,32 @@ interface Props {
 export default function SettingsModal({ open, onClose }: Props) {
   const [bossKey, setBossKey] = useState<BossKey | null>(null);
   const [recording, setRecording] = useState(false);
+  const [side, setSide] = useState<TaskbarSide>();
+  const [savingSide, setSavingSide] = useState(false);
+
+  useEffect(() => {
+    if (!open || !isWindows) return;
+    let cancelled = false;
+    setSide(undefined);
+    api.getMoyuPrefs().then((prefs) => {
+      if (!cancelled) setSide(prefs.taskbarSide ?? 'auto');
+    }).catch(() => {
+      if (!cancelled) message.error('读取摸鱼位置失败');
+    });
+    return () => { cancelled = true; };
+  }, [open]);
+
+  const saveSide = async (taskbarSide: TaskbarSide) => {
+    setSavingSide(true);
+    try {
+      const prefs = await api.saveMoyuPrefs({ taskbarSide });
+      setSide(prefs.taskbarSide ?? 'auto');
+    } catch {
+      message.error('保存摸鱼位置失败，请重试');
+    } finally {
+      setSavingSide(false);
+    }
+  };
 
   useEffect(() => {
     if (open) api.getBossKey().then(setBossKey);
@@ -107,6 +134,26 @@ export default function SettingsModal({ open, onClose }: Props) {
           <p className="settings-warn">这个快捷键被其他 App 占用，暂时无法使用，换一个试试</p>
         )}
       </section>
+      {isWindows && (
+        <section className="settings-section">
+          <div>
+            <h3>摸鱼正文位置</h3>
+            <p>下次进入摸鱼时生效。自动模式会选择任务栏最宽的空白处。</p>
+          </div>
+          <Segmented<TaskbarSide>
+            block
+            aria-label="摸鱼正文位置"
+            disabled={!side || savingSide}
+            value={side ?? 'auto'}
+            onChange={saveSide}
+            options={[
+              { label: '自动', value: 'auto' },
+              { label: '任务栏左侧', value: 'left' },
+              { label: '任务栏右侧', value: 'right' },
+            ]}
+          />
+        </section>
+      )}
     </Modal>
   );
 }

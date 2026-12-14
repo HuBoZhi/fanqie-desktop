@@ -80,7 +80,13 @@ pub async fn open(app: AppHandle, book_id: String, chapter_id: String, para: i64
         return Err("摸鱼页面加载超时，请重试".into());
     }
     #[cfg(windows)]
-    let area = match taskbar::slot()
+    let side = match crate::store::get_moyu()["taskbarSide"].as_str() {
+        Some("left") => taskbar::Side::Left,
+        Some("right") => taskbar::Side::Right,
+        _ => taskbar::Side::Auto,
+    };
+    #[cfg(windows)]
+    let area = match taskbar::slot(side)
         .await
         .and_then(|rect| taskbar::place(&win, rect).map(|_| rect))
     {
@@ -131,7 +137,7 @@ pub async fn open(app: AppHandle, book_id: String, chapter_id: String, para: i64
     }
     let _ = win.set_focus();
     #[cfg(windows)]
-    tauri::async_runtime::spawn(taskbar::follow(win, area));
+    tauri::async_runtime::spawn(taskbar::follow(win, side, area));
     Ok(())
 }
 

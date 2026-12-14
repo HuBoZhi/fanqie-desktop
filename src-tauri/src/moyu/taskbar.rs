@@ -14,9 +14,16 @@ use windows::{
 
 use crate::util::R;
 
+#[derive(Clone, Copy)]
+pub enum Side {
+    Auto,
+    Left,
+    Right,
+}
+
 // UIA 和 GetWindowRect 在本进程中都使用物理像素。一次取回控件类型和边界，
 // 不按任务栏左右对齐方式猜图标的位置，也不读取其他应用的标题。
-unsafe fn measure() -> Result<Option<RECT>> {
+unsafe fn measure(side: Side) -> Result<Option<RECT>> {
     let tray = FindWindowW(w!("Shell_TrayWnd"), None)?;
     let mut bar = RECT::default();
     GetWindowRect(tray, &mut bar)?;
@@ -71,18 +78,18 @@ unsafe fn measure() -> Result<Option<RECT>> {
     if occupied.is_empty() {
         return Ok(None);
     }
-    let (left, right) = widest_gap(bar.left, bar.right, &mut occupied);
+    let (left, right) = widest_gap(bar.left, bar.right, side, &mut occupied);
     let inset = 8 * dpi / 96;
     bar.left = left + inset;
     bar.right = right - inset;
     Ok((bar.right - bar.left >= 120 * dpi / 96).then_some(bar))
 }
 
-pub async fn slot() -> R<RECT> {
+pub async fn slot(side: Side) -> R<RECT> {
     // UI Automation 必须离开窗口线程，COM 对象也只在初始化它们的线程上使用。
-    let task = tauri::async_runtime::spawn_blocking(|| unsafe {
+    let task = tauri::async_runtime::spawn_blocking(move || unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
-        let result = measure();
+        let result = measure(side);
         CoUninitialize();
         result
     });
@@ -91,7 +98,11 @@ pub async fn slot() -> R<RECT> {
         .map_err(|_| "读取任务栏超时")?
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("无法读取任务栏：{e}"))?
-        .ok_or_else(|| "任务栏没有足够的横向空白，请先腾出一些空间".into())
+        .ok_or_else(|| match side {
+            Side::Auto => "任务栏没有足够的横向空白，请先腾出一些空间".into(),
+            Side::Left => "任务栏左侧空间不足，请在设置里改选右侧或自动".into(),
+            Side::Right => "任务栏右侧空间不足，请在设置里改选左侧或自动".into(),
+        })
 }
 
 pub fn place(win: &WebviewWindow, rect: RECT) -> R<()> {
@@ -111,7 +122,7 @@ pub fn place(win: &WebviewWindow, rect: RECT) -> R<()> {
 }
 
 // 应用开关、DPI 和任务栏布局都会改变可用宽度。老板键隐藏后不要主动显示。
-pub async fn follow(win: WebviewWindow, mut last: RECT) {
+pub async fn follow(win: WebviewWindow, side: Side, mut last: RECT) {
     loop {
         tokio::time::sleep(Duration::from_secs(2)).await;
         match win.is_visible() {
@@ -119,7 +130,7 @@ pub async fn follow(win: WebviewWindow, mut last: RECT) {
             Ok(false) => continue,
             Err(_) => break,
         }
-        let Ok(rect) = slot().await else {
+        let Ok(rect) = slot(side).await else {
             let _ = win.close();
             break;
         };
@@ -133,7 +144,13 @@ pub async fn follow(win: WebviewWindow, mut last: RECT) {
     }
 }
 
-fn widest_gap(start: i32, end: i32, occupied: &mut [(i32, i32)]) -> (i32, i32) {
+fn widest_gap(start: i32, end: i32, side: Side, occupied: &mut [(i32, i32)]) -> (i32, i32) {
+    let center = start + (end - start) / 2;
+    let (start, end) = match side {
+        Side::Auto => (start, end),
+        Side::Left => (start, center),
+        Side::Right => (center, end),
+    };
     occupied.sort_unstable();
     let mut cursor = start;
     let mut best = (start, start);
@@ -154,17 +171,32 @@ mod tests {
     #[test]
     fn centered_icons_and_tray() {
         let mut used = [(2239, 2560), (782, 837), (841, 1115), (1118, 1778), (2099, 2229)];
-        assert_eq!(widest_gap(0, 2560, &mut used), (0, 782));
+        assert_eq!(widest_gap(0, 2560, Side::Auto, &mut used), (0, 782));
+    }
+
+    #[test]
+    fn manual_side_respects_widgets() {
+        let mut used = [(782, 1778), (2099, 2229), (2239, 2560)];
+        assert_eq!(widest_gap(0, 2560, Side::Left, &mut used), (0, 782));
+        assert_eq!(widest_gap(0, 2560, Side::Right, &mut used), (1778, 2099));
+    }
+
+    #[test]
+    fn manual_side_does_not_cross_center_or_switch_sides() {
+        let mut used = [(0, 300), (1400, 1600)];
+        assert_eq!(widest_gap(0, 1600, Side::Left, &mut used), (300, 800));
+        assert_eq!(widest_gap(0, 1600, Side::Right, &mut used), (800, 1400));
+        assert_eq!(widest_gap(0, 1600, Side::Left, &mut [(0, 900)]), (0, 0));
     }
 
     #[test]
     fn left_aligned_and_overlapping_widgets() {
         let mut used = [(-10, 350), (100, 500), (1200, 1500), (1499, 1650)];
-        assert_eq!(widest_gap(0, 1600, &mut used), (500, 1200));
+        assert_eq!(widest_gap(0, 1600, Side::Auto, &mut used), (500, 1200));
     }
 
     #[test]
     fn no_room() {
-        assert_eq!(widest_gap(0, 1024, &mut [(0, 1024)]), (0, 0));
+        assert_eq!(widest_gap(0, 1024, Side::Auto, &mut [(0, 1024)]), (0, 0));
     }
 }
